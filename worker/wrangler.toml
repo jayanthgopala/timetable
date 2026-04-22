@@ -1,0 +1,6 @@
+name = "school-timetable-worker"
+main = "src/index.ts"
+compatibility_date = "2025-07-18"
+
+[vars]
+FRONTEND_ORIGIN = "http://127.0.0.1:5173"

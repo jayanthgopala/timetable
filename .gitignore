@@ -1,0 +1,10 @@
+frontend/node_modules/
+worker/node_modules/
+frontend/dist/
+worker/.wrangler/
+*.log
+*.err.log
+__pycache__/
+*.pyc
+.env
+*/.env

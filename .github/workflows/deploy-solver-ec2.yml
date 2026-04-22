@@ -1,0 +1,76 @@
+name: Deploy Solver To EC2
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "solver/**"
+      - ".github/workflows/deploy-solver-ec2.yml"
+      - "README.md"
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build solver image
+        run: docker build -t timetable-solver:${GITHUB_SHA} ./solver
+
+      - name: Export solver image
+        run: docker save timetable-solver:${GITHUB_SHA} | gzip > solver-image.tar.gz
+
+      - name: Prepare EC2 app directory
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            mkdir -p "${{ secrets.EC2_APP_DIR }}"
+
+      - name: Upload compose file
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          source: "solver/deploy/docker-compose.yml"
+          target: ${{ secrets.EC2_APP_DIR }}
+          strip_components: 2
+
+      - name: Upload solver image
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          source: "solver-image.tar.gz"
+          target: ${{ secrets.EC2_APP_DIR }}
+
+      - name: Deploy on EC2
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            APP_DIR="${{ secrets.EC2_APP_DIR }}"
+
+            cat > "${APP_DIR}/.env" <<EOF
+            SOLVER_IMAGE=timetable-solver:${GITHUB_SHA}
+            DATABASE_URL=${{ secrets.SOLVER_DATABASE_URL }}
+            SOLVER_SECRET=${{ secrets.SOLVER_SECRET }}
+            PORT=8080
+            EOF
+
+            docker load -i "${APP_DIR}/solver-image.tar.gz"
+            docker compose -f "${APP_DIR}/docker-compose.yml" --env-file "${APP_DIR}/.env" up -d
+            rm -f "${APP_DIR}/solver-image.tar.gz"
+            docker image prune -f
